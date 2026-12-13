@@ -1,0 +1,14 @@
+// The game starts the script here.
+void main()
+{
+    while (true)
+    {
+        // Let the game run for one frame. Every endless loop needs this.
+        WAIT(0);
+
+        if (IS_GAME_KEYBOARD_KEY_JUST_PRESSED(65))   // F7
+        {
+            // Your code here.
+        }
+    }
+}

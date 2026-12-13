@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\data\natives.txt" LogicalName="natives.txt" />
+    <EmbeddedResource Include="..\..\data\signatures.txt" LogicalName="signatures.txt" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>ScoStudio</AssemblyName>
+    <RootNamespace>ScoStudio.App</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>1.7.3</Version>
+    <!-- Only publishing makes ScoStudio.exe, so an old copy cannot be started by mistake. -->
+    <UseAppHost Condition="'$(Configuration)' == 'Debug'">false</UseAppHost>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- The window is written by hand, so rules for the visual designer do not apply. -->
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\templates\*.ivs" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <EmbeddedResource Include="..\..\docs\language.md" LogicalName="language.md" />
+    <InternalsVisibleTo Include="ScoStudio.AppTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Core\ScoStudio.Core.csproj" />
+  </ItemGroup>
+
+</Project>

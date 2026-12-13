@@ -1,0 +1,9 @@
+bin/
+obj/
+*.user
+.vs/
+# never commit game data
+*.sco
+*.img
+/out/
+/dist/

@@ -1,0 +1,175 @@
+// A small script menu for GTA IV.
+//
+// F7 opens and closes it. On the number pad, 8 and 2 move, 5 selects.
+// To add an option: raise ITEM_COUNT, then give it a name in ItemName and an action in Select.
+
+// Keyboard scan codes.
+const int KEY_OPEN   = 65;   // F7
+const int KEY_UP     = 72;   // number pad 8
+const int KEY_DOWN   = 80;   // number pad 2
+const int KEY_SELECT = 76;   // number pad 5
+
+const int ITEM_COUNT = 5;
+
+// Position and size, as a fraction of the screen.
+const float LEFT   = 0.04;
+const float TOP    = 0.12;
+const float WIDTH  = 0.22;
+const float ROW    = 0.034;
+const float HEADER = 0.05;
+
+bool isOpen;
+int  selected;
+bool neverWanted;
+int  startedAt;
+
+char* ItemName(int item)
+{
+    switch (item)
+    {
+        case 0: return "Full health and armour";
+        case 1: return "Lose wanted level";
+        case 2: return "Never wanted";
+        case 3: return "Repair vehicle";
+        case 4: return "Spawn Infernus";
+    }
+    return "";
+}
+
+// The colours stay in effect for the one piece of text that follows.
+void DrawText(float x, float y, float size, char* text, int red, int green, int blue)
+{
+    SET_TEXT_FONT(0);
+    SET_TEXT_SCALE(size, size * 1.6);
+    SET_TEXT_COLOUR(red, green, blue, 255);
+    SET_TEXT_DROPSHADOW(0, 0, 0, 0, 0);
+    SET_TEXT_PROPORTIONAL(true);
+    DISPLAY_TEXT_WITH_LITERAL_STRING(x, y, "STRING", text);
+}
+
+// DRAW_RECT wants the middle of the box. This takes its top left corner.
+void DrawBox(float x, float y, float width, float height, int red, int green, int blue, int alpha)
+{
+    DRAW_RECT(x + width / 2, y + height / 2, width, height, red, green, blue, alpha);
+}
+
+void DrawMenu()
+{
+    DrawBox(LEFT, TOP, WIDTH, HEADER, 24, 24, 24, 235);
+    DrawText(LEFT + 0.01, TOP + 0.012, 0.22, "Script Menu", 222, 170, 72);
+    DrawBox(LEFT, TOP + HEADER, WIDTH, ROW * ITEM_COUNT, 0, 0, 0, 170);
+
+    for (int i = 0; i < ITEM_COUNT; i++)
+    {
+        float y = TOP + HEADER + ROW * i;
+        if (i == selected)
+        {
+            DrawBox(LEFT, y, WIDTH, ROW, 222, 170, 72, 230);
+            DrawText(LEFT + 0.01, y + 0.007, 0.17, ItemName(i), 16, 16, 16);
+        }
+        else
+        {
+            DrawText(LEFT + 0.01, y + 0.007, 0.17, ItemName(i), 235, 235, 235);
+        }
+    }
+
+    // The one option that can be on or off.
+    float toggleY = TOP + HEADER + ROW * 2 + 0.007;
+    char state[16] = "OFF";
+    if (neverWanted) state = "ON";
+    if (selected == 2) DrawText(LEFT + WIDTH - 0.03, toggleY, 0.17, state, 16, 16, 16);
+    else DrawText(LEFT + WIDTH - 0.03, toggleY, 0.17, state, 235, 235, 235);
+}
+
+int Player()
+{
+    return CONVERT_INT_TO_PLAYERINDEX(GET_PLAYER_ID());
+}
+
+int PlayerChar()
+{
+    int ped;
+    GET_PLAYER_CHAR(Player(), &ped);
+    return ped;
+}
+
+void RepairVehicle()
+{
+    int ped = PlayerChar();
+    if (!IS_CHAR_IN_ANY_CAR(ped)) return;
+    int car;
+    GET_CAR_CHAR_IS_USING(ped, &car);
+    FIX_CAR(car);
+}
+
+void SpawnCar(int model)
+{
+    REQUEST_MODEL(model);
+    while (!HAS_MODEL_LOADED(model)) WAIT(0);
+
+    // Loading takes a moment, so check that the player is still there.
+    if (IS_PLAYER_PLAYING(Player()))
+    {
+        vec3 place;
+        int car;
+        GET_OFFSET_FROM_CHAR_IN_WORLD_COORDS(PlayerChar(), 0.0, 5.0, 0.5, &place.x, &place.y, &place.z);
+        CREATE_CAR(model, place, &car, true);
+        // Lets the game clean the car up once the player has left it.
+        MARK_CAR_AS_NO_LONGER_NEEDED(&car);
+    }
+    MARK_MODEL_AS_NO_LONGER_NEEDED(model);
+}
+
+void Select(int item)
+{
+    switch (item)
+    {
+        case 0:
+            SET_CHAR_HEALTH(PlayerChar(), 200);
+            ADD_ARMOUR_TO_CHAR(PlayerChar(), 100);
+            break;
+        case 1:
+            CLEAR_WANTED_LEVEL(Player());
+            break;
+        case 2:
+            neverWanted = !neverWanted;
+            break;
+        case 3:
+            RepairVehicle();
+            break;
+        case 4:
+            SpawnCar(HASH("infernus"));
+            break;
+    }
+}
+
+// Says that the menu is there, for the first ten seconds after the game has faded in.
+void ShowNotice()
+{
+    if (!IS_SCREEN_FADED_IN()) return;
+    int now;
+    GET_GAME_TIMER(&now);
+    if (startedAt == 0) startedAt = now;
+    if (now - startedAt < 10000) DrawText(LEFT, TOP, 0.2, "Script Menu ready: press F7", 222, 170, 72);
+}
+
+void main()
+{
+    while (true)
+    {
+        WAIT(0);
+        if (!IS_PLAYER_PLAYING(Player())) continue;
+
+        if (neverWanted) CLEAR_WANTED_LEVEL(Player());
+
+        if (IS_GAME_KEYBOARD_KEY_JUST_PRESSED(KEY_OPEN)) isOpen = !isOpen;
+        if (!isOpen) ShowNotice();
+        if (!isOpen || IS_PAUSE_MENU_ACTIVE()) continue;
+
+        if (IS_GAME_KEYBOARD_KEY_JUST_PRESSED(KEY_UP))   selected = (selected + ITEM_COUNT - 1) % ITEM_COUNT;
+        if (IS_GAME_KEYBOARD_KEY_JUST_PRESSED(KEY_DOWN)) selected = (selected + 1) % ITEM_COUNT;
+        if (IS_GAME_KEYBOARD_KEY_JUST_PRESSED(KEY_SELECT)) Select(selected);
+
+        DrawMenu();
+    }
+}
