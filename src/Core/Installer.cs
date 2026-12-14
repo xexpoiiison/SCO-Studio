@@ -3,7 +3,7 @@ using ScoStudio.Core.Compiler;
 namespace ScoStudio.Core;
 
 /// <summary>What installing did with the extra scripts.</summary>
-public sealed record InstallResult(int Added, IReadOnlyList<string> Skipped);
+public sealed record InstallResult(int Added, IReadOnlyList<string> Skipped, string? Warning = null);
 
 /// <summary>Puts a compiled script into the game and takes it out again.</summary>
 /// <remarks>
@@ -18,10 +18,28 @@ public sealed class Installer
     public const string Slot = "ambdebug.sco", Main = "main.sco";
     /// <summary>Slots left free, so that the game never runs at exactly its limit.</summary>
     public const int Spare = 10;
-    private static readonly string[] Changed = [Slot, Main];
+    private string[] Changed => [SlotName, Main];
+
+    /// <summary>
+    /// What each episode needs. The episodes are played from the same GTAIV.exe, and the game loads the scripts of GTA IV together
+    /// with those of the episode, all of them counting towards its 600. Each has its own archive, and its own main script.
+    /// <c>Slot</c> is the leftover developer script that our script takes the place of: The Lost and Damned has no ambDebug.
+    /// <c>Taken</c> are the stack sizes the episode's scripts use, which ours must not take.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (string Slot, int[] Taken)> Episodes = new Dictionary<string, (string, int[])>
+    {
+        ["TBoGT"] = ("ambdebug.sco", [2024]),
+        ["TLAD"] = ("creator_debug.sco", [2024]),
+    };
+
+    /// <summary>The script of the archive that ours takes the place of.</summary>
+    public string SlotName { get; } = Slot;
 
     private readonly byte[] _key;
     private readonly string? _game;
+    /// <summary>The folder with the game's data: the game folder, or the folder of an episode.</summary>
+    private readonly string? _root;
+    private readonly int[]? _taken;
 
     public string ArchivePath { get; }
     public string BackupPath => ArchivePath + ".scostudio-backup";
@@ -29,12 +47,22 @@ public sealed class Installer
     public string AddedPath => ArchivePath + ".scostudio-added";
     private string? Exe => _game is null ? null : Path.Combine(_game, "GTAIV.exe");
 
-    public Installer(string gameFolder, byte[] key) : this(key, Path.Combine(gameFolder, "common", "data", "cdimages", "script.img"), gameFolder) { }
+    /// <summary>For the game itself, or for an episode when its folder name is given: "TBoGT". Each has its own script archive.</summary>
+    public Installer(string gameFolder, byte[] key, string? episode = null)
+        : this(key, Path.Combine(episode is null ? gameFolder : Path.Combine(gameFolder, episode), "common", "data", "cdimages", "script.img"), gameFolder, episode is null ? gameFolder : Path.Combine(gameFolder, episode))
+    {
+        if (episode is not null)
+        {
+            if (!Episodes.TryGetValue(episode, out var e)) throw new ArgumentException($"There is no support for the episode {episode}.", nameof(episode));
+            (SlotName, _taken) = (e.Slot, e.Taken);
+        }
+    }
 
-    private Installer(byte[] key, string archivePath, string? game)
+    private Installer(byte[] key, string archivePath, string? game, string? root = null)
     {
         _key = key;
         _game = game;
+        _root = root ?? game;
         ArchivePath = archivePath;
         if (!File.Exists(archivePath)) throw new FileNotFoundException($"The game's script archive is missing: {archivePath}");
     }
@@ -43,7 +71,7 @@ public sealed class Installer
     public static Installer ForArchive(string archivePath, byte[] key) => new(key, archivePath, null);
 
     /// <summary>True while our script is in the game.</summary>
-    public bool IsInstalled => File.Exists(BackupPath) && !Read(ArchivePath, Slot).AsSpan().SequenceEqual(Read(BackupPath, Slot));
+    public bool IsInstalled => File.Exists(BackupPath) && !Read(ArchivePath, SlotName).AsSpan().SequenceEqual(Read(BackupPath, SlotName));
 
     /// <summary>True when the installed script was put there by a version that did not start it after loading a save.</summary>
     public bool IsOutdated => IsInstalled && Read(ArchivePath, Main).AsSpan().SequenceEqual(Read(BackupPath, Main));
@@ -53,7 +81,7 @@ public sealed class Installer
 
     /// <summary>Which native hashes this copy of the game uses, judged by its own scripts.</summary>
     public NativeHashes Hashes =>
-        Instruction.DecodeAll(Original(Slot).Code).Any(i => i.Op == Op.Native && i.Hash == Signatures.HashName("WAIT")) ? NativeHashes.Legacy : NativeHashes.Current;
+        Instruction.DecodeAll(Original(SlotName).Code).Any(i => i.Op == Op.Native && i.Hash == Signatures.HashName("WAIT")) ? NativeHashes.Legacy : NativeHashes.Current;
 
     /// <summary>
     /// Installs the script, and the extra scripts in place of any added before. An extra script is left out when it uses
@@ -63,21 +91,33 @@ public sealed class Installer
     public InstallResult Install(ScoFile script, IReadOnlyList<ScoFile>? extras = null)
     {
         var hashes = Hashes;
-        var main = Launcher.Patch(Original(Main), Path.GetFileNameWithoutExtension(Slot), hashes, Launcher.StackFor(script));
+        // An episode's scripts all carry the episode's own signature, and the episode does not take scripts that carry another.
+        uint? signature = _root != _game ? Original(Main).Signature : null;
+        ScoFile Sign(ScoFile s) => signature is { } sig ? s.WithSignature(sig) : s;
+        script = Sign(script);
+        var main = Launcher.Patch(Original(Main), Path.GetFileNameWithoutExtension(SlotName), hashes, Launcher.StackFor(script, _taken));
         var before = Added.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var games = ImgArchive.Open(File.Exists(BackupPath) ? BackupPath : ArchivePath, _key).Entries
             .Select(e => e.Name).Where(n => !before.Contains(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var added = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var skipped = new List<string>();
-        int room = Exe is null ? int.MaxValue : ScriptLimit.Original - Spare - OtherScripts() - games.Count(n => n.EndsWith(".sco", StringComparison.OrdinalIgnoreCase));
+        // The scripts the game loads at once: the ones in its other archives, those of GTA IV too when this is an episode, and ours.
+        // A script of GTA IV that an episode has the name of counts once. Names of the extras of GTA IV, which an episode loads as well, are free.
+        var others = Exe is null ? [] : OtherNames();
+        var counted = new HashSet<string>(others, StringComparer.OrdinalIgnoreCase);
+        counted.UnionWith(games.Where(n => n.EndsWith(".sco", StringComparison.OrdinalIgnoreCase)));
+        int limit = Exe is null ? int.MaxValue : ScriptLimit.Original - Spare;
+        string? warning = counted.Count > limit
+            ? $"With the scripts that the game already loads there are {counted.Count}, and the game holds {ScriptLimit.Original}. " + (_root != _game ? "Remove the extra scripts from GTA IV, since an episode loads those as well." : "")
+            : null;
         foreach (var extra in extras ?? [])
         {
             string name = extra.Name + ".sco";
-            if (added.Count >= room && !games.Contains(name) && !added.ContainsKey(name)) { skipped.Add($"{extra.Name}: no room, the game holds {ScriptLimit.Original} scripts and {Spare} are kept free"); continue; }
+            if (!counted.Contains(name) && counted.Count >= limit && !games.Contains(name) && !added.ContainsKey(name)) { skipped.Add($"{extra.Name}: no room, the game holds {ScriptLimit.Original} scripts and {Spare} are kept free"); continue; }
             if (games.Contains(name)) { skipped.Add($"{extra.Name}: one of the game's own scripts has this name"); continue; }
             if (added.ContainsKey(name)) { skipped.Add($"{extra.Name}: there is another script with this name"); continue; }
-            try { added[name] = extra.For(hashes).ToEncryptedBytes(_key); }
+            try { added[name] = Sign(extra.For(hashes)).ToEncryptedBytes(_key); counted.Add(name); }
             catch (InvalidDataException e) { skipped.Add($"{extra.Name}: {e.Message}"); }
         }
 
@@ -89,12 +129,12 @@ public sealed class Installer
             File.Copy(ArchivePath, partial, overwrite: true);
             File.Move(partial, BackupPath);
         }
-        var changes = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase) { [Slot] = script.ToEncryptedBytes(_key), [Main] = main.ToEncryptedBytes(_key) };
+        var changes = new Dictionary<string, byte[]?>(StringComparer.OrdinalIgnoreCase) { [SlotName] = script.ToEncryptedBytes(_key), [Main] = main.ToEncryptedBytes(_key) };
         foreach (var name in before) changes[name] = null;
         foreach (var (name, data) in added) changes[name] = data;
         Swap(changes);
         File.WriteAllLines(AddedPath, added.Keys);
-        return new InstallResult(added.Count, skipped);
+        return new InstallResult(added.Count, skipped, warning);
     }
 
     public void Uninstall()
@@ -122,23 +162,29 @@ public sealed class Installer
 
     private ScoFile Original(string name) => ScoFile.Load(name, Read(File.Exists(BackupPath) ? BackupPath : ArchivePath, name), _key);
 
-    /// <summary>The scripts in the game's other archives, which count towards its limit too.</summary>
-    private int OtherScripts()
+    /// <summary>The names of the scripts in the game's other archives, which are loaded with ours and count towards its limit too. For an episode, those of GTA IV are among them.</summary>
+    private HashSet<string> OtherNames()
     {
-        int count = 0;
-        string list = Path.Combine(_game!, "common", "data", "images.txt");
-        if (!File.Exists(list)) return 0;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in new[] { _game, _root }.Where(r => r is not null).Distinct()) NamesIn(root!, names);
+        return names;
+    }
+
+    private void NamesIn(string root, HashSet<string> names)
+    {
+        string list = Path.Combine(root, "common", "data", "images.txt");
+        if (!File.Exists(list)) return;
         foreach (var line in File.ReadLines(list))
         {
             string path = line.Split((char[])[' ', '\t'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-            string? folder = path.StartsWith("commonimg:/") ? "common" : path.StartsWith("platformimg:/") ? "pc" : null;
-            if (folder is null) continue;
-            string img = Path.Combine(_game!, folder, path[(path.IndexOf(":/") + 2)..].Replace('/', Path.DirectorySeparatorChar) + ".img");
-            if (!File.Exists(img) || Path.GetFullPath(img).Equals(Path.GetFullPath(ArchivePath), StringComparison.OrdinalIgnoreCase)) continue;
-            try { count += ImgArchive.Open(img, _key).Entries.Count(e => e.Name.EndsWith(".sco", StringComparison.OrdinalIgnoreCase)); }
+            // The game lists "commonimg:/data/cdimages/script"; an episode lists "common/data/cdimages/script".
+            string? img = path.StartsWith("commonimg:/") ? Path.Combine(root, "common", path[11..].Replace('/', Path.DirectorySeparatorChar) + ".img")
+                : path.StartsWith("platformimg:/") ? Path.Combine(root, "pc", path[13..].Replace('/', Path.DirectorySeparatorChar) + ".img")
+                : path.StartsWith("common/") || path.StartsWith("pc/") ? Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar) + ".img") : null;
+            if (img is null || !File.Exists(img) || Path.GetFullPath(img).Equals(Path.GetFullPath(ArchivePath), StringComparison.OrdinalIgnoreCase)) continue;
+            try { foreach (var e in ImgArchive.Open(img, _key).Entries.Where(e => e.Name.EndsWith(".sco", StringComparison.OrdinalIgnoreCase))) names.Add(e.Name); }
             catch (InvalidDataException) { }
         }
-        return count;
     }
 
     private void Swap(Dictionary<string, byte[]?> changes)

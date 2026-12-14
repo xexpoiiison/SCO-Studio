@@ -26,8 +26,8 @@ public static class Launcher
     /// The stack to start a script with. The game copies a script's statics to the bottom of its stack, so they and
     /// <see cref="StackRoom"/> have to fit in it together.
     /// </summary>
-    public static int StackFor(ScoFile script) =>
-        StackSizes.FirstOrDefault(s => script.Statics.Length + StackRoom <= s) is int s and > 0 ? s
+    public static int StackFor(ScoFile script, IReadOnlyCollection<int>? taken = null) =>
+        StackSizes.FirstOrDefault(s => script.Statics.Length + StackRoom <= s && taken?.Contains(s) != true) is int s and > 0 ? s
             : throw new InvalidDataException($"The script has {script.Statics.Length} statics. With room for its calls, they do not fit in the largest stack the game can give it ({StackSizes[^1]} words).");
 
     public static ScoFile Patch(ScoFile main, string script, NativeHashes hashes, int stackSize = 1024)

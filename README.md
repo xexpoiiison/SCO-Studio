@@ -40,7 +40,9 @@ raised in `GTAIV.exe`: the game closes itself soon after it starts when that fil
 did that. Installing with this version puts the original `GTAIV.exe` back from `GTAIV.exe.scostudio-backup`, and so does
 **Script > Remove from game**.
 
-This works for GTA IV itself, not yet for the episodes.
+This works for GTA IV and for both episodes, The Ballad of Gay Tony and The Lost and Damned (choose one under **Script > Install into**). Each has its own script archive and its own installed copy, and its scripts carry the game's own signature, which an episode needs. The Lost and Damned has no ambDebug, so the script takes the place of `creator_debug` there.
+
+The episodes are played from the same GTAIV.exe and load GTA IV's scripts as well as their own, all counting towards the 600. SCO Studio counts what the game loads and adds extra scripts as far as that allows (about 202 for GTA IV, 88 for The Ballad of Gay Tony, 65 for The Lost and Damned). To play an episode, remove the extra scripts from GTA IV first, or the episode will not start.
 
 Keep modified game files out of multiplayer.
 

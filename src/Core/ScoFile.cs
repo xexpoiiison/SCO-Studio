@@ -78,6 +78,10 @@ public sealed class ScoFile
     }
 
     /// <summary>The same script with its natives numbered the way one version of the game does it.</summary>
+    /// <summary>The same script with another signature. Each game has its own, shared by all of its scripts; The Ballad of Gay Tony crashes at the loading screen when a script has GTA IV's.</summary>
+    public ScoFile WithSignature(uint signature) =>
+        new() { Name = Name, WasEncrypted = WasEncrypted, Code = Code, Statics = Statics, Globals = Globals, Flags = Flags, Signature = signature };
+
     public ScoFile For(NativeHashes hashes)
     {
         var code = Code.ToArray();

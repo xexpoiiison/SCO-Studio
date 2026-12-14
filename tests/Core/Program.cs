@@ -428,6 +428,28 @@ if (args is [var game, ..])
         Equal(true, ScoFile.Load("x", Slot(), key).Code.Length == 371, "original ambdebug is back");
         Equal(true, archive.Read(archive.Entries.First(e => e.Name == "main.sco")).AsSpan().SequenceEqual(MainBefore()), "original main is back");
     });
+    Check("an episode installs into its own archive and comes back whole", () =>
+    {
+        string episode = Path.Combine(game, "TBoGT", "common", "data", "cdimages", "script.img");
+        if (!File.Exists(episode)) { Console.WriteLine("  (no TBoGT in this game folder, skipped)"); return; }
+        if (File.Exists(episode + ".scostudio-backup")) episode += ".scostudio-backup"; // use the game's own scripts, if a script is installed now
+        string root = Path.Combine(folder, "ep");
+        string dir = Path.Combine(root, "TBoGT", "common", "data", "cdimages");
+        Directory.CreateDirectory(dir);
+        File.Copy(episode, Path.Combine(dir, "script.img"));
+        File.Copy(Path.Combine(game, "TBoGT", "common", "data", "images.txt"), Path.Combine(root, "TBoGT", "common", "data", "images.txt"));
+        string netImg = Path.Combine(game, "TBoGT", "common", "data", "cdimages", "script_network.img");
+        if (File.Exists(netImg)) File.Copy(netImg, Path.Combine(dir, "script_network.img"));
+        byte[] before = File.ReadAllBytes(Path.Combine(dir, "script.img"));
+        var installer = new Installer(root, key, "TBoGT");
+        Equal(false, installer.IsInstalled, "installed before");
+        installer.Install(Compile("void main(){ WAIT(0); }"));
+        Equal(true, installer.IsInstalled, "installed after");
+        Equal(false, File.ReadAllBytes(Path.Combine(dir, "script.img")).AsSpan().SequenceEqual(before), "archive changed");
+        installer.Uninstall();
+        Equal(true, File.ReadAllBytes(Path.Combine(dir, "script.img")).AsSpan().SequenceEqual(before), "archive back");
+        Directory.Delete(root, recursive: true);
+    });
     Directory.Delete(folder, recursive: true);
 }
 else Console.WriteLine("Installing was not tested. Add the GTAIV folder to the command to test it on a copy.");

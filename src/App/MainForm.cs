@@ -47,6 +47,9 @@ internal sealed partial class MainForm : Form
 
     private byte[]? _key;
     private Installer? _installer;
+    /// <summary>Where a script can be installed: GTA IV, and each episode that is in the game folder. <see cref="_installer"/> is the chosen one.</summary>
+    private readonly List<(string Label, Installer Installer)> _targets = [];
+    private readonly ToolStripMenuItem _targetMenu = new("Install &into");
     private NativeHashes _hashes = NativeHashes.Current;
     private List<Script> _scripts = [];
     private HashSet<string>? _matches;   // names left by "search inside", or null when it is off
@@ -165,7 +168,7 @@ internal sealed partial class MainForm : Form
                 EditItem("Select &all", "Ctrl+A", e => e.SelectAll()), new ToolStripSeparator(),
                 Item("&Find", Keys.Control | Keys.F, () => { if (_active is { View: { HasSelection: true } v } && !v.SelectedText.Contains('\n')) _find.Text = v.SelectedText; _find.Focus(); _find.SelectAll(); }),
                 Item("Find &next", Keys.F3, FindNext)),
-            Menu("&Script", _installItem, _removeItem, new ToolStripSeparator(), _compileItem, new ToolStripSeparator(), _viewItem),
+            Menu("&Script", _installItem, _removeItem, _targetMenu, new ToolStripSeparator(), _compileItem, new ToolStripSeparator(), _viewItem),
             Menu("&Help", Item("&Language guide", Keys.F1, ShowGuide))]);
         return menu;
     }
@@ -386,10 +389,10 @@ internal sealed partial class MainForm : Form
         string? extrasFolder = source is { } p ? Path.Combine(Path.GetDirectoryName(p)!, ExtrasFolder) : null;
         var extras = extrasFolder is not null && Directory.Exists(extrasFolder) ? await Task.Run(() => LoadExtras(extrasFolder)) : [];
         string withExtras = extras.Count > 0
-            ? $"\n\nIt also adds the {extras.Count} scripts in the \"{ExtrasFolder}\" folder next to it, for {script.Name} to start, as many as the game has room for. It holds 600 scripts, its own take 388, and 10 are kept free."
+            ? $"\n\nIt also adds the {extras.Count} scripts in the \"{ExtrasFolder}\" folder next to it, for {script.Name} to start, as many as the game has room for. It holds 600 scripts, its own take some of them, and 10 are kept free."
             : source is { } where ? $"\n\nNo \"{ExtrasFolder}\" folder was found in {Path.GetDirectoryName(where)}, so no extra scripts are added." : "";
         if (!await Task.Run(() => installer.IsInstalled) && Dialog.Ask(this, "Install in game",
-            $"This puts {script.Name} into GTA IV's script archive.\n\nIt takes the place of ambDebug, a leftover developer script that does nothing in the released game, and the main script is changed to keep it running." + withExtras +
+            $"This puts {script.Name} into the script archive of {TargetName}.\n\nIt takes the place of ambDebug, a leftover developer script that does nothing in the released game, and the main script is changed to keep it running." + withExtras +
             "\n\nA backup is kept next to the archive, and Script > Remove from game puts everything back.", "Install", "Cancel") != 0) return;
         await Busy(async () =>
         {
@@ -398,6 +401,7 @@ internal sealed partial class MainForm : Form
             string added = result.Added > 0 ? $" with {result.Added} extra scripts" : "";
             string left = result.Skipped.Count > 0 ? $" {result.Skipped.Count} extra scripts were left out." : "";
             _status.Text = $"{script.Name} is installed{added}.{left} Start GTA IV and load a game.";
+            if (result.Warning is { } warning) Dialog.Ask(this, "Too many scripts", warning + "\n\nThe game may not start until that is fixed.", "OK");
             if (result.Skipped.Count > 0)
                 Dialog.Ask(this, "Extra scripts left out", $"These cannot be installed:\n\n{string.Join("\n", result.Skipped.Take(40))}{(result.Skipped.Count > 40 ? $"\n...and {result.Skipped.Count - 40} more" : "")}", "OK");
         });
@@ -437,7 +441,7 @@ internal sealed partial class MainForm : Form
         bool installed = false, outdated = false;
         try { installed = _installer?.IsInstalled == true; outdated = installed && _installer!.IsOutdated; }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { /* busy or changed: shown as not installed until the next check */ }
-        _installed.Text = outdated ? "The script in GTA IV needs to be installed again" : installed ? "Script installed in GTA IV" : "";
+        _installed.Text = outdated ? $"The script in {TargetName} needs to be installed again" : installed ? $"Script installed in {TargetName}" : "";
         _installed.ForeColor = outdated ? Theme.Warning : Theme.Muted;
         _removeItem.Enabled = installed && !_busy;
     }
@@ -483,6 +487,29 @@ internal sealed partial class MainForm : Form
         return candidates.FirstOrDefault(c => c is not null && File.Exists(Path.Combine(c, "GTAIV.exe")));
     }
 
+    /// <summary>Lists GTA IV and the episodes whose scripts can be installed into, in the Script menu.</summary>
+    private void FillTargets(string folder, byte[] key, Installer? game)
+    {
+        _targets.Clear();
+        if (game is not null) _targets.Add(("GTA IV", game));
+        foreach (var (name, label) in new[] { ("TBoGT", "The Ballad of Gay Tony"), ("TLAD", "The Lost and Damned") })
+        {
+            if (!File.Exists(Path.Combine(folder, name, "common", "data", "cdimages", "script.img"))) continue;
+            try { _targets.Add((label, new Installer(folder, key, name))); }
+            catch (Exception e) when (e is IOException or InvalidDataException) { /* this episode cannot take a script */ }
+        }
+        _targetMenu.DropDownItems.Clear();
+        foreach (var (label, target) in _targets)
+        {
+            var item = new ToolStripMenuItem(label) { Checked = target == _installer, CheckOnClick = false };
+            item.Click += (_, _) => { _installer = target; foreach (ToolStripMenuItem i in _targetMenu.DropDownItems) i.Checked = i == item; UpdateInstalled(); UpdateCommands(); };
+            _targetMenu.DropDownItems.Add(item);
+        }
+        _targetMenu.Visible = _targets.Count > 1;
+    }
+
+    private string TargetName => _targets.FirstOrDefault(t => t.Installer == _installer).Label ?? "GTA IV";
+
     private async Task PickGame()
     {
         using var dialog = new FolderBrowserDialog { Description = "Choose the folder that contains GTAIV.exe", UseDescriptionForTitle = true };
@@ -510,6 +537,7 @@ internal sealed partial class MainForm : Form
             (installer, note) = (null, $" Installing is not available: {e.Message}");
         }
         (_key, _installer) = (key, installer);
+        FillTargets(folder, key, installer);
         _archives.Items.Clear();
         foreach (string path in ScriptSource.FindArchives(folder))
         {
