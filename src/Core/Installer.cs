@@ -35,6 +35,9 @@ public sealed class Installer
     /// <summary>The script of the archive that ours takes the place of.</summary>
     public string SlotName { get; } = Slot;
 
+    /// <summary>The folder name of the episode this installs into, or null for GTA IV.</summary>
+    public string? Episode { get; }
+
     private readonly byte[] _key;
     private readonly string? _game;
     /// <summary>The folder with the game's data: the game folder, or the folder of an episode.</summary>
@@ -54,7 +57,7 @@ public sealed class Installer
         if (episode is not null)
         {
             if (!Episodes.TryGetValue(episode, out var e)) throw new ArgumentException($"There is no support for the episode {episode}.", nameof(episode));
-            (SlotName, _taken) = (e.Slot, e.Taken);
+            (SlotName, _taken, Episode) = (e.Slot, e.Taken, episode);
         }
     }
 

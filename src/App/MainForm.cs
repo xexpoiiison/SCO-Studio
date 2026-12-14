@@ -387,7 +387,7 @@ internal sealed partial class MainForm : Form
         var installer = _installer;
         string? source = _active?.OpenedFrom ?? _active?.Path;
         string? extrasFolder = source is { } p ? Path.Combine(Path.GetDirectoryName(p)!, ExtrasFolder) : null;
-        var extras = extrasFolder is not null && Directory.Exists(extrasFolder) ? await Task.Run(() => LoadExtras(extrasFolder)) : [];
+        var extras = extrasFolder is not null && Directory.Exists(extrasFolder) ? await Task.Run(() => LoadExtras(extrasFolder, installer.Episode)) : [];
         string withExtras = extras.Count > 0
             ? $"\n\nIt also adds the {extras.Count} scripts in the \"{ExtrasFolder}\" folder next to it, for {script.Name} to start, as many as the game has room for. It holds 600 scripts, its own take some of them, and 10 are kept free."
             : source is { } where ? $"\n\nNo \"{ExtrasFolder}\" folder was found in {Path.GetDirectoryName(where)}, so no extra scripts are added." : "";
@@ -411,10 +411,12 @@ internal sealed partial class MainForm : Form
     /// <summary>The folder, next to a script, whose scripts are installed with it.</summary>
     internal const string ExtrasFolder = "extra scripts";
 
-    private List<ScoFile> LoadExtras(string folder)
+    private List<ScoFile> LoadExtras(string folder, string? episode = null)
     {
-        // order.txt, when there is one, says which scripts come first, since not all of them may fit in the game.
-        string[] first = File.Exists(Path.Combine(folder, "order.txt")) ? File.ReadAllLines(Path.Combine(folder, "order.txt")).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray() : [];
+        // order.txt, when there is one, says which scripts come first, since not all of them may fit in the game. An episode has room
+        // for fewer, so order-tbogt.txt or order-tlad.txt, when there is one, is used for it instead.
+        string orderFile = episode is not null && File.Exists(Path.Combine(folder, $"order-{episode.ToLowerInvariant()}.txt")) ? $"order-{episode.ToLowerInvariant()}.txt" : "order.txt";
+        string[] first = File.Exists(Path.Combine(folder, orderFile)) ? File.ReadAllLines(Path.Combine(folder, orderFile)).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray() : [];
         var files = Directory.GetFiles(folder, "*.sco").Order(StringComparer.OrdinalIgnoreCase).ToList();
         var ordered = first.Select(n => files.FirstOrDefault(f => Path.GetFileNameWithoutExtension(f).Equals(Path.GetFileNameWithoutExtension(n), StringComparison.OrdinalIgnoreCase))).OfType<string>().Concat(files).Distinct();
         var list = new List<ScoFile>();
