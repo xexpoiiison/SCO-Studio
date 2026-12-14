@@ -44,6 +44,9 @@ public sealed class Installer
     private readonly string? _root;
     private readonly int[]? _taken;
 
+    /// <summary>The game's folder, or null for an archive outside one.</summary>
+    public string? GameFolder => _game;
+
     public string ArchivePath { get; }
     public string BackupPath => ArchivePath + ".scostudio-backup";
     /// <summary>Lists the extra scripts that were added, one name a line.</summary>
@@ -91,7 +94,9 @@ public sealed class Installer
     /// natives the game does not have, when it has the name of one of the game's own scripts, or when another one already has
     /// its name; <see cref="InstallResult.Skipped"/> says why.
     /// </summary>
-    public InstallResult Install(ScoFile script, IReadOnlyList<ScoFile>? extras = null)
+    /// <param name="maxExtras">At most this many extra scripts, so that every game can be given the same ones.</param>
+    /// <param name="raiseLimit">Also puts <see cref="LimitPlugin"/> in the game folder, so that the game can hold more than 600 scripts.</param>
+    public InstallResult Install(ScoFile script, IReadOnlyList<ScoFile>? extras = null, int? maxExtras = null, bool raiseLimit = false)
     {
         var hashes = Hashes;
         // An episode's scripts all carry the episode's own signature, and the episode does not take scripts that carry another.
@@ -110,14 +115,17 @@ public sealed class Installer
         var others = Exe is null ? [] : OtherNames();
         var counted = new HashSet<string>(others, StringComparer.OrdinalIgnoreCase);
         counted.UnionWith(games.Where(n => n.EndsWith(".sco", StringComparison.OrdinalIgnoreCase)));
-        int limit = Exe is null ? int.MaxValue : ScriptLimit.Original - Spare;
+        bool plugin = raiseLimit && _game is not null && LimitPlugin.CanInstall(_game);
+        int gameLimit = _game is null ? ScriptLimit.Original : plugin ? ScriptLimit.Tested : ScriptLimit.InGame(_game);
+        int limit = Exe is null ? int.MaxValue : gameLimit - Spare;
         string? warning = counted.Count > limit
-            ? $"With the scripts that the game already loads there are {counted.Count}, and the game holds {ScriptLimit.Original}. " + (_root != _game ? "Remove the extra scripts from GTA IV, since an episode loads those as well." : "")
+            ? $"With the scripts that the game already loads there are {counted.Count}, and the game holds {gameLimit}. " + (_root != _game ? "Remove the extra scripts from GTA IV, since an episode loads those as well." : "")
             : null;
         foreach (var extra in extras ?? [])
         {
             string name = extra.Name + ".sco";
-            if (!counted.Contains(name) && counted.Count >= limit && !games.Contains(name) && !added.ContainsKey(name)) { skipped.Add($"{extra.Name}: no room, the game holds {ScriptLimit.Original} scripts and {Spare} are kept free"); continue; }
+            if (maxExtras is { } most && added.Count >= most && !games.Contains(name) && !added.ContainsKey(name)) { skipped.Add($"{extra.Name}: left out so that every game gets the same {most} scripts"); continue; }
+            if (!counted.Contains(name) && counted.Count >= limit && !games.Contains(name) && !added.ContainsKey(name)) { skipped.Add($"{extra.Name}: no room, the game holds {gameLimit} scripts and {Spare} are kept free"); continue; }
             if (games.Contains(name)) { skipped.Add($"{extra.Name}: one of the game's own scripts has this name"); continue; }
             if (added.ContainsKey(name)) { skipped.Add($"{extra.Name}: there is another script with this name"); continue; }
             try { added[name] = Sign(extra.For(hashes)).ToEncryptedBytes(_key); counted.Add(name); }
@@ -137,6 +145,11 @@ public sealed class Installer
         foreach (var (name, data) in added) changes[name] = data;
         Swap(changes);
         File.WriteAllLines(AddedPath, added.Keys);
+        if (_game is { } game)
+        {
+            if (plugin && added.Count > 0) LimitPlugin.Install(game, ScriptLimit.Raised);
+            else if (!AnyExtras(game)) LimitPlugin.Remove(game);
+        }
         return new InstallResult(added.Count, skipped, warning);
     }
 
@@ -161,6 +174,28 @@ public sealed class Installer
         File.Delete(BackupPath);
         File.Delete(AddedPath);
         if (Exe is { } exe) ScriptLimit.Restore(exe);
+        if (_game is { } game && !AnyExtras(game)) LimitPlugin.Remove(game);
+    }
+
+    /// <summary>True while extra scripts of ours are in GTA IV or in an episode, which need the plugin.</summary>
+    public static bool AnyExtras(string game) =>
+        new[] { game }.Concat(Episodes.Keys.Select(e => Path.Combine(game, e)))
+            .Select(root => Path.Combine(root, "common", "data", "cdimages", "script.img.scostudio-added"))
+            .Any(f => File.Exists(f) && File.ReadAllLines(f).Any(l => l.Length > 0));
+
+    /// <summary>
+    /// How many extra scripts this game has room for, with nothing of ours counted: the limit, less the scripts the game loads
+    /// by itself and the ones kept free. Giving every game the smallest of these makes the same scripts work in all of them.
+    /// </summary>
+    public int Room(bool raiseLimit)
+    {
+        if (Exe is null) return int.MaxValue;
+        var counted = new HashSet<string>(OtherNames(), StringComparer.OrdinalIgnoreCase);
+        var before = Added.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        counted.UnionWith(ImgArchive.Open(File.Exists(BackupPath) ? BackupPath : ArchivePath, _key).Entries
+            .Select(e => e.Name).Where(n => !before.Contains(n) && n.EndsWith(".sco", StringComparison.OrdinalIgnoreCase)));
+        bool plugin = raiseLimit && LimitPlugin.CanInstall(_game!);
+        return Math.Max(0, (plugin ? ScriptLimit.Tested : ScriptLimit.InGame(_game!)) - Spare - counted.Count);
     }
 
     private ScoFile Original(string name) => ScoFile.Load(name, Read(File.Exists(BackupPath) ? BackupPath : ArchivePath, name), _key);
@@ -185,7 +220,9 @@ public sealed class Installer
                 : path.StartsWith("platformimg:/") ? Path.Combine(root, "pc", path[13..].Replace('/', Path.DirectorySeparatorChar) + ".img")
                 : path.StartsWith("common/") || path.StartsWith("pc/") ? Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar) + ".img") : null;
             if (img is null || !File.Exists(img) || Path.GetFullPath(img).Equals(Path.GetFullPath(ArchivePath), StringComparison.OrdinalIgnoreCase)) continue;
-            try { foreach (var e in ImgArchive.Open(img, _key).Entries.Where(e => e.Name.EndsWith(".sco", StringComparison.OrdinalIgnoreCase))) names.Add(e.Name); }
+            // The extra scripts of ours that are in that archive are not counted: how many there are is what is being decided.
+            var ours = File.Exists(img + ".scostudio-added") ? File.ReadAllLines(img + ".scostudio-added").ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+            try { foreach (var e in ImgArchive.Open(img, _key).Entries.Where(e => e.Name.EndsWith(".sco", StringComparison.OrdinalIgnoreCase) && !ours.Contains(e.Name))) names.Add(e.Name); }
             catch (InvalidDataException) { }
         }
     }

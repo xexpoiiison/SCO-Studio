@@ -401,19 +401,23 @@ if (args is [var game, ..])
         Same();
         Equal(1, Directory.GetFiles(folder).Length, "files left behind");
     });
-    Check("raising and restoring the script limit", () =>
+    Check("the limit plugin goes in and comes out, and leaves another dinput8.dll alone", () =>
     {
-        string exe = Path.Combine(folder, "GTAIV.exe");
-        File.Copy(Path.Combine(game, "GTAIV.exe"), exe);
-        var original = File.ReadAllBytes(exe);
-        Equal(ScriptLimit.Original, ScriptLimit.Of(exe));
-        ScriptLimit.Raise(exe); ScriptLimit.Raise(exe);
-        Equal(ScriptLimit.Raised, ScriptLimit.Of(exe));
-        var raised = File.ReadAllBytes(exe);
-        Equal(4, original.Zip(raised).Count(p => p.First != p.Second), "bytes changed"); // 600 is 58 02, 1024 is 00 04, in two places
-        ScriptLimit.Restore(exe);
-        Equal(true, File.ReadAllBytes(exe).AsSpan().SequenceEqual(original), "original back");
-        File.Delete(exe);
+        Equal(true, LimitPlugin.CanInstall(folder), "can install into an empty folder");
+        Equal(ScriptLimit.Original, ScriptLimit.InGame(folder), "limit without the plugin");
+        LimitPlugin.Install(folder, ScriptLimit.Raised);
+        Equal(true, LimitPlugin.IsInstalled(folder), "installed");
+        Equal(ScriptLimit.Tested, ScriptLimit.InGame(folder), "limit with the plugin");
+        LimitPlugin.Remove(folder);
+        Equal(false, File.Exists(Path.Combine(folder, "dinput8.dll")), "plugin removed");
+        Equal(ScriptLimit.Original, ScriptLimit.InGame(folder), "limit after removing it");
+        File.WriteAllText(Path.Combine(folder, "dinput8.dll"), "another mod");
+        Equal(false, LimitPlugin.CanInstall(folder), "another mod's dinput8.dll");
+        bool refused = false; try { LimitPlugin.Install(folder, ScriptLimit.Raised); } catch (InvalidDataException) { refused = true; }
+        Equal(true, refused, "install refused");
+        LimitPlugin.Remove(folder);
+        Equal("another mod", File.ReadAllText(Path.Combine(folder, "dinput8.dll")), "the other mod's file");
+        File.Delete(Path.Combine(folder, "dinput8.dll"));
         Equal(1, Directory.GetFiles(folder).Length, "files left behind");
     });
     Check("uninstall keeps changes made by other tools", () =>

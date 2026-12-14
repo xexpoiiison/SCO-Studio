@@ -9,6 +9,7 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\data\natives.txt" LogicalName="natives.txt" />
     <EmbeddedResource Include="..\..\data\signatures.txt" LogicalName="signatures.txt" />
+    <EmbeddedResource Include="..\..\plugin\dinput8.dll" LogicalName="limit-plugin.dll" />
   </ItemGroup>
 
 </Project>

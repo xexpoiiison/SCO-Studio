@@ -24,7 +24,7 @@ Mistakes are listed while you type. **Help > Language guide** explains the langu
 
 ### What installing changes
 
-Only `common/data/cdimages/script.img`. Our script takes the place of `ambdebug.sco`, a leftover developer script that
+`common/data/cdimages/script.img` of the game you install into, and `dinput8.dll` and `scostudio_limit.txt` in the game folder when there are extra scripts. Our script takes the place of `ambdebug.sco`, a leftover developer script that
 does nothing in the released game. `main.sco` gets a few instructions that keep it running, in a new game and after loading a
 save. They replace developer messages and move nothing else, so saves keep working with and without the script.
 
@@ -34,15 +34,35 @@ game makes all stacks when it starts, in pools of fixed sizes, and SCO Studio st
 in 4080 words is refused. The original
 archive is kept next to it as `script.img.scostudio-backup`. The new archive is written to a separate file and checked before it replaces the old one.
 
-The game has room for 600 scripts, and its own archives hold 388, and SCO Studio keeps 10 free, so at most 202 extra scripts fit. SCO Studio adds them in the
-order of `order.txt` in the folder, when there is one, and then by name, and says which were left out. The limit cannot be
-raised in `GTAIV.exe`: the game closes itself soon after it starts when that file has been changed. An earlier version of SCO Studio
-did that. Installing with this version puts the original `GTAIV.exe` back from `GTAIV.exe.scostudio-backup`, and so does
-**Script > Remove from game**.
+### How many extra scripts fit
 
-This works for GTA IV and for both episodes, The Ballad of Gay Tony and The Lost and Damned (choose one under **Script > Install into**). Each has its own script archive and its own installed copy, and its scripts carry the game's own signature, which an episode needs. The Lost and Damned has no ambDebug, so the script takes the place of `creator_debug` there.
+GTA IV sets aside room for 600 scripts when it starts, and its own archives hold 388 of them. Every script the game loads
+counts, including the ones in `script_network.img`. The Ballad of Gay Tony and The Lost and Damned load GTA IV's scripts as well as their own, so
+their own take room too (a script with the same name as one of GTA IV's counts once). SCO Studio counts what the game loads, keeps 10 free, and adds extra scripts
+in the order of `order.txt` in the folder (then by name), and says which were left out.
 
-The episodes are played from the same GTAIV.exe and load GTA IV's scripts as well as their own, all counting towards the 600. SCO Studio counts what the game loads and adds extra scripts as far as that allows (about 202 for GTA IV, 88 for The Ballad of Gay Tony, 65 for The Lost and Damned). To play an episode, remove the extra scripts from GTA IV first, or the episode will not start.
+`GTAIV.exe` is never changed. The game closes itself when that file is changed, so an earlier version of SCO Studio that raised
+the number in the file made the game quit. Installing with this version puts the original back from `GTAIV.exe.scostudio-backup`.
+
+**The limit plugin.** To hold more than 600 scripts SCO Studio puts a small plugin in the game folder, `dinput8.dll`, which the
+game loads when it starts (this is how script hook style mods work). In memory, and only inside `GTAIV.exe` version 1.2.0.59, it changes the two places that
+set aside room for 600 scripts, so the game sets aside room for more. The number is read from `scostudio_limit.txt` next to it,
+and what it did is written to `scostudio_limit.log`. If the bytes are not what it expects, it changes nothing.
+Its source is in [plugin](plugin) (`build.cmd` builds it; it needs the Visual Studio C++ tools). **Script > Remove from game** takes it out again once
+no extra scripts are left in any game. If another mod already uses `dinput8.dll`, SCO Studio leaves it alone and keeps to 600.
+
+**The same scripts in every game.** When the extra scripts are installed, SCO Studio gives GTA IV, The Ballad of Gay Tony and The Lost and Damned the **same**
+ones, so you can switch between the games without installing again. The number is what the game with the least room allows,
+which is The Lost and Damned: it loads 525 scripts of its own and GTA IV's. With the plugin that is **135** (660 scripts in all). Install into
+each game once, under **Script > Install into**.
+
+**Why 660 and not more.** The plugin raises the first limit, and 660 scripts in total have held in every test. Above that the game has
+crashed at least some of the time, and once with a heap corruption error, so there is a second limit that depends on the number of
+scripts and has not been found. Until it is, SCO Studio does not go above 660. Without the plugin the numbers are about 202 for GTA IV, 88 for The Ballad of Gay Tony and 65
+for The Lost and Damned.
+
+This works for GTA IV and for both episodes. Each has its own script archive and its own installed copy, and its scripts carry the game's own signature,
+which an episode needs (a script with another one makes the episode crash at its loading screen). The Lost and Damned has no ambDebug, so the script takes the place of `creator_debug` there.
 
 Keep modified game files out of multiplayer.
 

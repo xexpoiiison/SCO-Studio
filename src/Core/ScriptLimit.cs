@@ -11,12 +11,29 @@ namespace ScoStudio.Core;
 /// </remarks>
 public static class ScriptLimit
 {
-    public const int Original = 600, Raised = 1024;
+    public const int Original = 600;
+
+    /// <summary>
+    /// The most scripts SCO Studio loads with the plugin: this many have been tried in the game. The plugin is given room for
+    /// <see cref="Raised"/>, since more may work.
+    /// </summary>
+    public const int Tested = 660, Raised = 1024;
 
     // push 600 / call (the pool) / add esp, 8 / push 0 / push 0 / push 1 / push ...
     private static readonly byte?[] Pool = [0x68, 0x58, 0x02, 0x00, 0x00, 0xE8, null, null, null, null, 0x83, 0xC4, 0x08, 0x6A, 0x00, 0x6A, 0x00, 0x6A, 0x01, 0x68];
     // push 600 / push "sco" / push "Scripts" / call (the streaming system) / mov ecx, eax / call (add the module)
     private static readonly byte?[] Module = [0x68, 0x58, 0x02, 0x00, 0x00, 0x68, null, null, null, null, 0x68, null, null, null, null, 0xE8, null, null, null, null, 0x8B, 0xC8, 0xE8];
+
+    /// <summary>
+    /// The number of scripts SCO Studio fills the game with now. GTAIV.exe itself is never changed; see <see cref="LimitPlugin"/>.
+    /// Without that plugin the limit is <see cref="Original"/>.
+    /// </summary>
+    public static int InGame(string gameFolder)
+    {
+        string plugin = Path.Combine(gameFolder, "dinput8.dll"), file = Path.Combine(gameFolder, "scostudio_limit.txt");
+        if (!File.Exists(plugin) || !File.Exists(file) || !LimitPlugin.IsInstalled(gameFolder)) return Original;
+        return int.TryParse(File.ReadAllText(file).Trim(), out int n) && n is >= Original and <= 4096 ? Math.Min(n, Tested) : Original;
+    }
 
     public static string BackupPath(string exe) => exe + ".scostudio-backup";
 
@@ -27,27 +44,6 @@ public static class ScriptLimit
         return pool.Value == module.Value ? pool.Value : throw new InvalidDataException("GTAIV.exe has been changed in a way SCO Studio does not know.");
     }
 
-    /// <summary>Not used by the installer any more: the game closes itself soon after it starts when GTAIV.exe is changed. Raises the number to <see cref="Raised"/>, keeping a copy of the original exe. Does nothing if it is raised already.</summary>
-    public static void Raise(string exe)
-    {
-        var bytes = File.ReadAllBytes(exe);
-        var (pool, module) = Places(bytes);
-        if (pool.Value == Raised && module.Value == Raised) return;
-        if (pool.Value != Original || module.Value != Original) throw new InvalidDataException("GTAIV.exe has been changed in a way SCO Studio does not know.");
-        if (!File.Exists(BackupPath(exe)))
-        {
-            File.Copy(exe, BackupPath(exe) + ".part", overwrite: true);
-            File.Move(BackupPath(exe) + ".part", BackupPath(exe));
-        }
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(pool.At + 1), Raised);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(module.At + 1), Raised);
-        string partial = exe + ".part";
-        File.WriteAllBytes(partial, bytes);
-        if (Of(partial) != Raised) { File.Delete(partial); throw new InvalidDataException("Changing GTAIV.exe did not pass its check, so it was left as it was."); }
-        File.Move(partial, exe, overwrite: true);
-    }
-
-    /// <summary>Puts the original exe back, if SCO Studio changed it.</summary>
     public static void Restore(string exe)
     {
         if (!File.Exists(BackupPath(exe))) return;

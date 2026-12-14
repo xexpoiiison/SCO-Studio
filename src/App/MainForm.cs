@@ -388,8 +388,13 @@ internal sealed partial class MainForm : Form
         string? source = _active?.OpenedFrom ?? _active?.Path;
         string? extrasFolder = source is { } p ? Path.Combine(Path.GetDirectoryName(p)!, ExtrasFolder) : null;
         var extras = extrasFolder is not null && Directory.Exists(extrasFolder) ? await Task.Run(() => LoadExtras(extrasFolder, installer.Episode)) : [];
+        // The same extra scripts go into every game that is there, so that they can be swapped: as many as the one with the least room allows.
+        bool raise = extras.Count > 0 && installer.GameFolder is { } gameFolder && LimitPlugin.CanInstall(gameFolder);
+        int? most = raise ? await Task.Run(() => _targets.Min(t => t.Installer.Room(true))) : null;
         string withExtras = extras.Count > 0
-            ? $"\n\nIt also adds the {extras.Count} scripts in the \"{ExtrasFolder}\" folder next to it, for {script.Name} to start, as many as the game has room for. It holds 600 scripts, its own take some of them, and 10 are kept free."
+            ? $"\n\nIt also adds the scripts in the \"{ExtrasFolder}\" folder next to it, for {script.Name} to start: {(most is { } m ? Math.Min(m, extras.Count) : extras.Count)} of {extras.Count}, as many as every game here has room for. " + (raise
+                ? "The game holds 600 scripts, so a small plugin, dinput8.dll, is put in the game folder to let it hold more. GTAIV.exe is not changed. Remove from game takes it out again."
+                : "The game holds 600 scripts, its own take some of them, and 10 are kept free. Another mod uses dinput8.dll in the game folder, so the limit cannot be raised.")
             : source is { } where ? $"\n\nNo \"{ExtrasFolder}\" folder was found in {Path.GetDirectoryName(where)}, so no extra scripts are added." : "";
         if (!await Task.Run(() => installer.IsInstalled) && Dialog.Ask(this, "Install in game",
             $"This puts {script.Name} into the script archive of {TargetName}.\n\nIt takes the place of ambDebug, a leftover developer script that does nothing in the released game, and the main script is changed to keep it running." + withExtras +
@@ -397,7 +402,7 @@ internal sealed partial class MainForm : Form
         await Busy(async () =>
         {
             _status.Text = "Installing...";
-            var result = await Task.Run(() => installer.Install(script, extras));
+            var result = await Task.Run(() => installer.Install(script, extras, most, raise));
             string added = result.Added > 0 ? $" with {result.Added} extra scripts" : "";
             string left = result.Skipped.Count > 0 ? $" {result.Skipped.Count} extra scripts were left out." : "";
             _status.Text = $"{script.Name} is installed{added}.{left} Start GTA IV and load a game.";
