@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.10.0</Version>
+    <Version>1.10.1</Version>
     <!-- Only publishing makes ScoStudio.exe, so an old copy cannot be started by mistake. -->
     <UseAppHost Condition="'$(Configuration)' == 'Debug'">false</UseAppHost>
     <ApplicationIcon>app.ico</ApplicationIcon>

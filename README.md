@@ -53,12 +53,12 @@ no extra scripts are left in any game. If another mod already uses `dinput8.dll`
 
 **The same scripts in every game.** When the extra scripts are installed, SCO Studio gives GTA IV, The Ballad of Gay Tony and The Lost and Damned the **same**
 ones, so you can switch between the games without installing again. The number is what the game with the least room allows,
-which is The Lost and Damned: it loads 525 scripts of its own and GTA IV's. With the plugin that is **135** (660 scripts in all). Install into
+which is The Lost and Damned: it loads 525 scripts of its own and GTA IV's. With the plugin that is **272** (797 scripts in all, which is what The Lost and Damned loads). Install into
 each game once, under **Script > Install into**.
 
-**Why 660 and not more.** The plugin raises the first limit, and 660 scripts in total have held in every test. Above that the game has
-crashed at least some of the time, and once with a heap corruption error, so there is a second limit that depends on the number of
-scripts and has not been found. Until it is, SCO Studio does not go above 660. Without the plugin the numbers are about 202 for GTA IV, 88 for The Ballad of Gay Tony and 65
+**Why 272 and not more.** The plugin raises the first limit, and 272 extra scripts have loaded in GTA IV, The Ballad of Gay Tony and The Lost and Damned (660, 774 and
+797 scripts in all). With all 278 the game crashed some of the time, once with a heap corruption error, and that has not been explained, so SCO Studio does not go beyond what has been tried.
+The game also sometimes closes within seconds of starting; starting it again has always worked. Without the plugin the numbers are about 202 for GTA IV, 88 for The Ballad of Gay Tony and 65
 for The Lost and Damned.
 
 This works for GTA IV and for both episodes. Each has its own script archive and its own installed copy, and its scripts carry the game's own signature,

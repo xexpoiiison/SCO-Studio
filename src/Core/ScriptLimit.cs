@@ -14,10 +14,10 @@ public static class ScriptLimit
     public const int Original = 600;
 
     /// <summary>
-    /// The most scripts SCO Studio loads with the plugin: this many have been tried in the game. The plugin is given room for
+    /// The most scripts SCO Studio loads with the plugin. 797 scripts, the most any game loads with 272 extra scripts (The Lost and Damned), have been tried in the game, with 10 kept free. The plugin is given room for
     /// <see cref="Raised"/>, since more may work.
     /// </summary>
-    public const int Tested = 660, Raised = 1024;
+    public const int Tested = 807, Raised = 1024;
 
     // push 600 / call (the pool) / add esp, 8 / push 0 / push 0 / push 1 / push ...
     private static readonly byte?[] Pool = [0x68, 0x58, 0x02, 0x00, 0x00, 0xE8, null, null, null, null, 0x83, 0xC4, 0x08, 0x6A, 0x00, 0x6A, 0x00, 0x6A, 0x01, 0x68];
