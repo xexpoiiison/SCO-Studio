@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 
 namespace ScoStudio.Core;
 
@@ -27,7 +27,7 @@ public static class ScriptLimit
         return pool.Value == module.Value ? pool.Value : throw new InvalidDataException("GTAIV.exe has been changed in a way SCO Studio does not know.");
     }
 
-    /// <summary>Raises the number to <see cref="Raised"/>, keeping a copy of the original exe. Does nothing if it is raised already.</summary>
+    /// <summary>Not used by the installer any more: the game closes itself soon after it starts when GTAIV.exe is changed. Raises the number to <see cref="Raised"/>, keeping a copy of the original exe. Does nothing if it is raised already.</summary>
     public static void Raise(string exe)
     {
         var bytes = File.ReadAllBytes(exe);

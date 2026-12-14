@@ -386,7 +386,7 @@ internal sealed partial class MainForm : Form
         string? extrasFolder = source is { } p ? Path.Combine(Path.GetDirectoryName(p)!, ExtrasFolder) : null;
         var extras = extrasFolder is not null && Directory.Exists(extrasFolder) ? await Task.Run(() => LoadExtras(extrasFolder)) : [];
         string withExtras = extras.Count > 0
-            ? $"\n\nIt also adds the {extras.Count} scripts in the \"{ExtrasFolder}\" folder next to it, for {script.Name} to start. If the game has no room for them, SCO Studio raises its limit on scripts in GTAIV.exe and keeps a copy of the original next to it."
+            ? $"\n\nIt also adds the {extras.Count} scripts in the \"{ExtrasFolder}\" folder next to it, for {script.Name} to start, as many as the game has room for. It holds 600 scripts, its own take 388, and 10 are kept free."
             : source is { } where ? $"\n\nNo \"{ExtrasFolder}\" folder was found in {Path.GetDirectoryName(where)}, so no extra scripts are added." : "";
         if (!await Task.Run(() => installer.IsInstalled) && Dialog.Ask(this, "Install in game",
             $"This puts {script.Name} into GTA IV's script archive.\n\nIt takes the place of ambDebug, a leftover developer script that does nothing in the released game, and the main script is changed to keep it running." + withExtras +
@@ -409,8 +409,12 @@ internal sealed partial class MainForm : Form
 
     private List<ScoFile> LoadExtras(string folder)
     {
+        // order.txt, when there is one, says which scripts come first, since not all of them may fit in the game.
+        string[] first = File.Exists(Path.Combine(folder, "order.txt")) ? File.ReadAllLines(Path.Combine(folder, "order.txt")).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray() : [];
+        var files = Directory.GetFiles(folder, "*.sco").Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var ordered = first.Select(n => files.FirstOrDefault(f => Path.GetFileNameWithoutExtension(f).Equals(Path.GetFileNameWithoutExtension(n), StringComparison.OrdinalIgnoreCase))).OfType<string>().Concat(files).Distinct();
         var list = new List<ScoFile>();
-        foreach (var file in Directory.GetFiles(folder, "*.sco").Order(StringComparer.OrdinalIgnoreCase))
+        foreach (var file in ordered)
             list.Add(ScoFile.Load(Path.GetFileName(file), File.ReadAllBytes(file), _key));
         return list;
     }

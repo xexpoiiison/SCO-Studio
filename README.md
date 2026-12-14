@@ -34,10 +34,11 @@ game makes all stacks when it starts, in pools of fixed sizes, and SCO Studio st
 in 4080 words is refused. The original
 archive is kept next to it as `script.img.scostudio-backup`. The new archive is written to a separate file and checked before it replaces the old one.
 
-The game has room for 600 scripts, and its own archives hold 388. When the extra scripts need more, SCO Studio raises the limit
-to 1024 in `GTAIV.exe`, in the one function that sets it, and keeps the original as `GTAIV.exe.scostudio-backup`. **Script >
-Remove from game** puts that back too. Steam's *Verify integrity of game files* also puts the original back; install again
-afterwards.
+The game has room for 600 scripts, and its own archives hold 388, and SCO Studio keeps 10 free, so at most 202 extra scripts fit. SCO Studio adds them in the
+order of `order.txt` in the folder, when there is one, and then by name, and says which were left out. The limit cannot be
+raised in `GTAIV.exe`: the game closes itself soon after it starts when that file has been changed. An earlier version of SCO Studio
+did that. Installing with this version puts the original `GTAIV.exe` back from `GTAIV.exe.scostudio-backup`, and so does
+**Script > Remove from game**.
 
 This works for GTA IV itself, not yet for the episodes.
 

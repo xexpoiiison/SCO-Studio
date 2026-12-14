@@ -3,19 +3,21 @@ using ScoStudio.Core.Compiler;
 namespace ScoStudio.Core;
 
 /// <summary>What installing did with the extra scripts.</summary>
-public sealed record InstallResult(int Added, IReadOnlyList<string> Skipped, bool LimitRaised);
+public sealed record InstallResult(int Added, IReadOnlyList<string> Skipped);
 
 /// <summary>Puts a compiled script into the game and takes it out again.</summary>
 /// <remarks>
 /// The script takes the place of ambDebug, a leftover developer script that only fills debug menus missing from the released
 /// game. The main script is changed to keep it running; see <see cref="Launcher"/>. Extra scripts that the script starts
-/// itself are added to the archive under their own names, and the game's limit on scripts is raised when they need it; see
-/// <see cref="ScriptLimit"/>.
+/// itself are added to the archive under their own names, as many as the game has room for: it holds 600 scripts. The limit
+/// cannot be raised in GTAIV.exe, because the game closes itself soon after it starts when that file is changed.
 /// Nothing is changed in place: a new archive is written next to the old one, checked, and then swapped in.
 /// </remarks>
 public sealed class Installer
 {
     public const string Slot = "ambdebug.sco", Main = "main.sco";
+    /// <summary>Slots left free, so that the game never runs at exactly its limit.</summary>
+    public const int Spare = 10;
     private static readonly string[] Changed = [Slot, Main];
 
     private readonly byte[] _key;
@@ -68,24 +70,18 @@ public sealed class Installer
 
         var added = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var skipped = new List<string>();
+        int room = Exe is null ? int.MaxValue : ScriptLimit.Original - Spare - OtherScripts() - games.Count(n => n.EndsWith(".sco", StringComparison.OrdinalIgnoreCase));
         foreach (var extra in extras ?? [])
         {
             string name = extra.Name + ".sco";
+            if (added.Count >= room && !games.Contains(name) && !added.ContainsKey(name)) { skipped.Add($"{extra.Name}: no room, the game holds {ScriptLimit.Original} scripts and {Spare} are kept free"); continue; }
             if (games.Contains(name)) { skipped.Add($"{extra.Name}: one of the game's own scripts has this name"); continue; }
             if (added.ContainsKey(name)) { skipped.Add($"{extra.Name}: there is another script with this name"); continue; }
             try { added[name] = extra.For(hashes).ToEncryptedBytes(_key); }
             catch (InvalidDataException e) { skipped.Add($"{extra.Name}: {e.Message}"); }
         }
 
-        bool raised = false;
-        if (Exe is { } exe)
-        {
-            int scripts = OtherScripts() + games.Count(n => n.EndsWith(".sco", StringComparison.OrdinalIgnoreCase)) + added.Count;
-            if (scripts > ScriptLimit.Raised)
-                throw new InvalidDataException($"That makes {scripts} scripts, and the game can hold at most {ScriptLimit.Raised} even with its limit raised. Leave out {scripts - ScriptLimit.Raised}.");
-            if (scripts > ScriptLimit.Original) { raised = ScriptLimit.Of(exe) != ScriptLimit.Raised; ScriptLimit.Raise(exe); }
-            else ScriptLimit.Restore(exe);
-        }
+        if (Exe is { } exe) ScriptLimit.Restore(exe); // puts back a GTAIV.exe that an earlier version of SCO Studio changed
 
         if (!File.Exists(BackupPath))
         {
@@ -98,7 +94,7 @@ public sealed class Installer
         foreach (var (name, data) in added) changes[name] = data;
         Swap(changes);
         File.WriteAllLines(AddedPath, added.Keys);
-        return new InstallResult(added.Count, skipped, raised);
+        return new InstallResult(added.Count, skipped);
     }
 
     public void Uninstall()
